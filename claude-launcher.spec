@@ -1,5 +1,5 @@
 Name:           claude-launcher
-Version:        0.4.1
+Version:        0.4.2
 Release:        1%{?dist}
 Summary:        Menu front-end that becomes the primary `claude`, wrapping Claude Code
 
@@ -71,6 +71,14 @@ install -D -m 0644 LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 %license %{_datadir}/licenses/%{name}/LICENSE
 
 %changelog
+* Sat Nov 21 2026 DigitalCyberSoft <claude@dcs.io> - 0.4.2-1
+- Find a per-user npm install under ~/.claude/local. Such an install is
+  reached only through a ~/.bashrc alias, which also beats the profile.d
+  function; once the alias was removed, the launcher reported "no Claude
+  Code binary found" on a machine whose only build lived there
+- README: an alias for `claude` in ~/.bashrc overrides the packaged shell
+  function; delete it
+
 * Tue Nov 10 2026 DigitalCyberSoft <claude@dcs.io> - 0.4.1-1
 - Ship /etc/profile.d/claude-launcher.sh, a `claude` shell function that
   resolves to /usr/bin/claude ahead of PATH. A native install's

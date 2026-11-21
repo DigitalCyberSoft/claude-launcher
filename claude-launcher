@@ -103,7 +103,9 @@ find_real_claude() {
     #   1. claude_bin from config (explicit override), if it is not a launcher.
     #   2. The pinned native version, if config names one (claude_version).
     #   3. Newest native install under ~/.local/share/claude/versions.
-    #   4. npm installs: user prefix, then system prefix.
+    #   4. npm installs: user prefix, the per-user install under
+    #      ~/.claude/local (run via a ~/.bashrc alias, not on PATH), then
+    #      system prefix.
     #   5. Any `claude` on PATH whose realpath is not a launcher.
     # Prints the path, or nothing if only launcher(s) exist.
     local c d p
@@ -119,6 +121,7 @@ find_real_claude() {
     c=$(latest_native)
     [[ -n $c ]] && ! is_launcher "$c" && { printf '%s' "$c"; return 0; }
     for p in "$HOME/.npm-global/bin/claude" \
+             "$HOME/.claude/local/node_modules/.bin/claude" \
              "$(npm prefix -g 2>/dev/null)/bin/claude" \
              "/usr/local/lib/node_modules/@anthropic-ai/claude-code/cli.js"; do
         [[ -n $p && -x $p ]] && ! is_launcher "$p" && { printf '%s' "$p"; return 0; }

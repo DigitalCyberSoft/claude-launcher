@@ -49,6 +49,8 @@ sudo dnf install claude-launcher
 The completion lands in `/usr/share/bash-completion/completions/claude` and loads automatically in new shells — no `~/.bashrc` sourcing. If your `~/.bashrc` sources Claude Code's own `~/.claude/completions/claude.bash`, remove that line: a completion registered there takes precedence, so the packaged one never loads.
 
 > A user-level native install puts `~/.local/bin/claude` ahead of `/usr/bin` in `PATH`, and every native install or update rewrites that symlink. The package therefore also installs `/etc/profile.d/claude-launcher.sh`, which defines a `claude` shell function pointing at `/usr/bin/claude`; functions resolve before `PATH`, so the launcher wins in new shells without touching `~/.local/bin`. `command claude` bypasses it.
+>
+> An `alias claude=...` in `~/.bashrc` still beats that function, because bash expands aliases before it looks up functions, and `~/.bashrc` defines it after `/etc/profile.d` has been read. A per-user npm install under `~/.claude/local` is typically wired up this way (`alias claude="$HOME/.claude/local/claude"`). Delete that line and open a new shell; the launcher finds that install on its own. `type -a claude` lists the candidates in resolution order.
 
 **Alias (any shell, no root)** — point an alias at the script:
 
