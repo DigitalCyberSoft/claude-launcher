@@ -731,10 +731,15 @@ auto_1m=0
 max_output_tokens=128000
 efforts="low medium high xhigh max"
 # us. cross-Region profiles; Fable is only offered through us. profiles.
-# Fable 5.x also needs the Region's Bedrock data retention mode set to
-# aws_review. Under inherit/default Bedrock answers "data retention mode
-# 'default' is not available for this model". With aws_review, AWS keeps
-# Fable prompts and completions within AWS for up to 30 days and may
+# Fable 5.x also needs the Region's data retention mode set to aws_review,
+# and bedrock-runtime (which Claude Code uses) has its OWN setting, apart
+# from the Mantle endpoint's: PUT {"mode":"aws_review"} to
+# https://bedrock.<region>.amazonaws.com/data-retention, which needs the
+# IAM action bedrock:PutAccountDataRetention (not in the default key
+# policy). Until then Bedrock answers "data retention mode 'default' is not
+# available for this model" (verified 2026-12-05: Mantle already at
+# aws_review, runtime still inherit, Fable refused). With aws_review, AWS
+# keeps Fable prompts and completions within AWS for up to 30 days and may
 # review them (docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html).
 tier_map="
 opus us.anthropic.claude-opus-5-5 | Opus 5.5 (Bedrock) | Claude Opus 5.5 on Amazon Bedrock
@@ -749,13 +754,13 @@ models=(
     "us.anthropic.claude-fable-5-2"
     "us.anthropic.claude-fable-5-1"
 )
-# Region and its data retention mode (decides whether Fable can run), from
-# Bedrock's documented GET /v1/data_retention on the Mantle endpoint.
+# Region and its bedrock-runtime data retention mode (decides whether Fable
+# can run), from the Bedrock control plane's documented GET /data-retention.
 provider_info() {
     local key="${!auth_token_env-}"
     [[ -n $key ]] || { printf 'AWS_BEARER_TOKEN_BEDROCK unset'; return 0; }
-    curl -sf --max-time 6 "https://bedrock-mantle.$bedrock_region.api.aws/v1/data_retention" \
-        -H "x-api-key: $key" 2>/dev/null \
+    curl -sf --max-time 6 "https://bedrock.$bedrock_region.amazonaws.com/data-retention" \
+        -H "authorization: Bearer $key" 2>/dev/null \
         | jq -r --arg r "$bedrock_region" '"\($r) · retention \(.mode)"
             + (if .mode == "aws_review" or .mode == "provider_data_share" then "" else " (Fable off)" end)' 2>/dev/null
 }

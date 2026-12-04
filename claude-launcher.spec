@@ -1,5 +1,5 @@
 Name:           claude-launcher
-Version:        0.5.0
+Version:        0.5.1
 Release:        1%{?dist}
 Summary:        Menu front-end that becomes the primary `claude`, wrapping Claude Code
 
@@ -72,6 +72,15 @@ install -D -m 0644 LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 %license %{_datadir}/licenses/%{name}/LICENSE
 
 %changelog
+* Sat Dec 05 2026 DigitalCyberSoft <claude@dcs.io> - 0.5.1-1
+- bedrock-claude: the account line read the Mantle endpoint's data
+  retention setting, but bedrock-runtime, which Claude Code uses, has its
+  own. With Mantle at aws_review and the runtime still at inherit, the menu
+  showed aws_review while Fable was refused. It now reads the Bedrock
+  control plane's GET /data-retention. The conf documents both settings
+  and the IAM action the runtime one needs (bedrock:PutAccountDataRetention,
+  which the default Bedrock API key policy lacks)
+
 * Sat Dec 05 2026 DigitalCyberSoft <claude@dcs.io> - 0.5.0-1
 - Add Amazon Bedrock as two providers. bedrock-claude runs Claude
   (Opus/Sonnet/Haiku 5.5, Fable 5.2/5.1) through Claude Code's own Bedrock
