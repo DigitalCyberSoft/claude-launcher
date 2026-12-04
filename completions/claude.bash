@@ -43,6 +43,9 @@ qwen3.8-max qwen3.8-max[1m] qwen3.8-flash qwen3.8-flash[1m] qwen3.7-max qwen3.7-
 gpt-6-astra gpt-6.1-sol gpt-6.1-terra gpt-6-luna gpt-6-sol
 gpt-5.6-sol gpt-5.6-terra gpt-5.6-luna gpt-5.3-codex
 grok-4.7 grok-4.6 grok-4.5 grok-4.3 grok-4.3[1m] grok-build-0.1
+global.amazon.ergo-1.0 us.amazon.ergo-1.0
+us.anthropic.claude-opus-5-5 us.anthropic.claude-sonnet-5-5 us.anthropic.claude-haiku-5-5
+us.anthropic.claude-fable-5-2 us.anthropic.claude-fable-5-1
 '
 
 _claude() {

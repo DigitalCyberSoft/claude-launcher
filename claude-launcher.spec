@@ -1,5 +1,5 @@
 Name:           claude-launcher
-Version:        0.4.2
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Menu front-end that becomes the primary `claude`, wrapping Claude Code
 
@@ -41,8 +41,9 @@ touches ~/.claude (settings, sessions, credentials) or the launcher's own
 configuration under ~/.config/claude-launcher.
 
 Providers beyond Anthropic (Moonshot/Kimi, DeepSeek, Qwen, OpenAI, Grok,
-OpenRouter) are supported by routing the same binary through the
-appropriate endpoint or a per-session LiteLLM proxy. A global bash
+OpenRouter, Amazon Bedrock) are supported by routing the same binary
+through the appropriate endpoint, Claude Code's own Bedrock mode, or a
+per-session LiteLLM proxy. A global bash
 completion for `claude` is installed as well, plus a profile.d shell
 function so `claude` reaches the launcher even when a user-level native
 install precedes /usr/bin in PATH.
@@ -71,6 +72,26 @@ install -D -m 0644 LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 %license %{_datadir}/licenses/%{name}/LICENSE
 
 %changelog
+* Sat Dec 05 2026 DigitalCyberSoft <claude@dcs.io> - 0.5.0-1
+- Add Amazon Bedrock as two providers. bedrock-claude runs Claude
+  (Opus/Sonnet/Haiku 5.5, Fable 5.2/5.1) through Claude Code's own Bedrock
+  mode, no proxy; Claude Code already knows the 1M window of its us.
+  Bedrock ids. bedrock runs Amazon Ergo 1.0 through the per-session LiteLLM
+  proxy over Bedrock's Converse API, since Claude Code's Bedrock mode only
+  sends Claude-format requests. Both use a Bedrock API key
+  (AWS_BEARER_TOKEN_BEDROCK)
+- New conf fields: bedrock_region (Claude Code's Bedrock mode) and
+  proxy_params (extra LiteLLM settings per model, e.g. aws_region_name)
+- LiteLLM 1.112.1 refuses to start a proxy without a master key, which
+  broke the openai and grok providers. The launcher now generates a random
+  key per session, passes it to LiteLLM by environment, and gives Claude
+  Code that key instead of the vendor key
+- Ergo: input window 868928 (AWS's 1M includes the 131072 output), no
+  --effort (LiteLLM sends it as Anthropic "thinking", and Ergo's own
+  reasoning_effort made no measurable difference in testing)
+- Fable on Bedrock needs the Region's data retention mode set to
+  aws_review; the bedrock-claude account line shows the current mode
+
 * Sat Nov 21 2026 DigitalCyberSoft <claude@dcs.io> - 0.4.2-1
 - Find a per-user npm install under ~/.claude/local. Such an install is
   reached only through a ~/.bashrc alias, which also beats the profile.d

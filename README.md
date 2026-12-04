@@ -141,17 +141,19 @@ The main screen lists every configured provider on one line, the current one bra
 | **qwen** | Qwen over Alibaba DashScope's native Anthropic-compatible endpoint `https://dashscope-intl.aliyuncs.com/apps/anthropic` (no proxy) | `DASHSCOPE_API_KEY` |
 | **openai** | Through a per-session [LiteLLM](https://docs.litellm.ai) proxy the launcher starts and stops for you (OpenAI serves no Anthropic-compatible endpoint) | `OPENAI_API_KEY` |
 | **grok** | Through the same per-session LiteLLM proxy (xAI serves no Anthropic-compatible endpoint) | `XAI_API_KEY` |
+| **bedrock** | Amazon Bedrock (Amazon Ergo) through the same per-session LiteLLM proxy, over Bedrock's Converse API in `us-east-1`. Claude Code's own Bedrock mode only sends Claude-format requests, and AWS's Ergo model card lists Claude Code as compatible via a LiteLLM proxy. If Bedrock answers HTTP 400 "not allowed from unsupported countries", it has placed your account outside a supported country: AWS checks the account's tax and billing addresses as well as where the request comes from. Fix the account's details under Tax Settings and Payment preferences in the Billing console (the change can take a while to apply); switching AWS region does not help | `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key) |
+| **bedrock-claude** | Claude on Amazon Bedrock through Claude Code's own Bedrock mode (`CLAUDE_CODE_USE_BEDROCK=1`, region `us-east-1`), no proxy: Opus, Sonnet and Haiku 5.5 plus Fable 5.2 and 5.1, with all four tiers named in `/model`. Fable needs the Region's Bedrock data retention mode set to `aws_review`, under which AWS keeps Fable prompts and completions within AWS for up to 30 days and may review them; the menu's account line shows the current mode | `AWS_BEARER_TOKEN_BEDROCK` (a Bedrock API key) |
 
 For any third-party provider the launcher exports `ANTHROPIC_BASE_URL`, the auth token, `ANTHROPIC_MODEL`, and `ANTHROPIC_DEFAULT_HAIKU_MODEL` (so background and haiku-class calls stay on that provider), and **strips `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` from the environment** so your Anthropic credential is never sent to another host.
 
 `openai` and `grok` are deliberately separate menu entries rather than a single "litellm" one, so you pick the end vendor and model, not the plumbing. Each carries its own model list, its own vendor key check, and a `models_filter` regex so vendor model discovery sorts new IDs to the right provider.
 
-### Dynamic per-session proxy (OpenAI / Grok)
+### Dynamic per-session proxy (OpenAI / Grok / Bedrock)
 
-These two providers need a LiteLLM proxy because neither vendor serves an Anthropic-compatible endpoint. You do **not** run it yourself. When you launch an `openai` or `grok` session, the launcher:
+These providers need a LiteLLM proxy because none of them serves an Anthropic-compatible endpoint for these models. You do **not** run it yourself. When you launch an `openai`, `grok` or `bedrock` session, the launcher:
 
 1. finds `litellm`, or installs `litellm[proxy]` on first use (auto-detecting the best available installer: `uv`, then `pipx`, then `pip --user`; prompts before installing);
-2. starts a private proxy on an **ephemeral port** with a config generated from that provider's enabled models, running keyless and bound to `127.0.0.1`;
+2. starts a private proxy on an **ephemeral port** with a config generated from that provider's enabled models, bound to `127.0.0.1` and locked with a random per-session key (current LiteLLM refuses to start without one). Claude Code authenticates with that key, so your vendor key is never handed to Claude Code;
 3. waits for the proxy's `/health/readiness` to report ready, then points `ANTHROPIC_BASE_URL` at that port;
 4. runs Claude Code as a child, and **stops the proxy when the session exits** (`SIGTERM`, draining in-flight requests).
 

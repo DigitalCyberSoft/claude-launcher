@@ -304,8 +304,8 @@ base_url="managed"
 managed_proxy=1
 proxy_route="openai"          # LiteLLM model prefix (openai/<id>)
 proxy_key_env="OPENAI_API_KEY"
-# The auth token handed to claude for the local proxy: the proxy runs
-# keyless, so this is a dummy that is never checked.
+# Required to be set, but claude never receives it: it authenticates to the
+# local proxy with the launcher's per-session proxy key instead.
 auth_token_env="OPENAI_API_KEY"
 auth_var="ANTHROPIC_AUTH_TOKEN"
 # OpenAI's /v1/models carries no context/output metadata (id/created/
@@ -651,6 +651,116 @@ provider_info() {
 }
 EOF
 
+    [[ -e $PROVIDER_DIR/bedrock.conf ]] || cat >"$PROVIDER_DIR/bedrock.conf" <<'EOF'
+# Amazon Bedrock, reached through the per-session LiteLLM proxy (like
+# openai/grok). AWS's Ergo model card lists Claude Code as compatible
+# "(requires a LiteLLM proxy)": Claude Code's own Bedrock mode sends only
+# Claude-format InvokeModel requests (2.1.336 client: /invoke paths only).
+# LiteLLM's bedrock/converse route speaks Converse, which the card lists
+# for Ergo and which takes one request shape for every model. Auth is a
+# Bedrock API key in AWS_BEARER_TOKEN_BEDROCK, sent as Authorization:
+# Bearer (litellm 1.112.1). Verified 2026-12-05: Claude Code -> proxy ->
+# Converse -> global.amazon.ergo-1.0 in us-east-1 answers.
+#
+# Access: Bedrock refuses Amazon Ergo (and Claude models) with HTTP 400
+# "Access to Amazon Ergo models is not allowed from unsupported countries,
+# regions, or territories." when it places the account outside a
+# supported country. AWS names the account's tax address, billing address
+# and the caller's location as inputs. Seen 2026-12-04: another AWS region
+# did not lift it (same 400 from five source regions), nor did a US source
+# IP; it cleared, after a delay, once the AWS account's tax and billing
+# details were corrected (Billing console: Tax Settings, Payment
+# preferences).
+name="Amazon Bedrock"
+base_url="managed"
+managed_proxy=1
+proxy_route="bedrock/converse"   # LiteLLM route (bedrock/converse/<id>)
+proxy_key_env="AWS_BEARER_TOKEN_BEDROCK"
+# Extra litellm_params for every model. Ergo is served only through its
+# global./us. cross-Region profiles (no In-Region); us-east-1 is a US
+# source Region for both. Global is the cheaper one: $1.00/$3.00 per 1M
+# in/out vs $1.10/$3.30 for US (AWS Ergo model card, 2026-12-04).
+proxy_params="aws_region_name: us-east-1"
+auth_token_env="AWS_BEARER_TOKEN_BEDROCK"
+auth_var="ANTHROPIC_AUTH_TOKEN"
+# AWS Ergo model card: "Context window: 1M tokens", "Max output tokens:
+# 128K tokens (131,072)". The window includes the output: LiteLLM
+# 1.112.1's model map gives max_input_tokens 868928 (= 1000000 - 131072).
+# Claude Code's window is the input budget, so this declares 868928; that
+# is below 1M, so no [1m] suffix (CLAUDE_CODE_MAX_CONTEXT_TOKENS carries
+# the window either way).
+auto_1m=1
+context_map="
+global.amazon.ergo-1.0 868928
+us.amazon.ergo-1.0 868928
+"
+max_output_tokens=131072
+# No --effort. LiteLLM 1.112.1 turns Claude Code's effort into an
+# Anthropic "thinking" block for Ergo (it is in LiteLLM's model map but
+# matches none of its effort families), not the reasoning_effort the card
+# documents. And reasoning_effort sent natively changed nothing
+# measurable: low vs max gave 177/171, 166/164 and 545/433 reasoning
+# tokens on three problems (2026-12-05), every answer correct.
+efforts=""
+models=(
+    "global.amazon.ergo-1.0"
+    "us.amazon.ergo-1.0"
+)
+# Key presence and the proxy's region; no network call.
+provider_info() {
+    [[ -n ${AWS_BEARER_TOKEN_BEDROCK-} ]] || { printf 'AWS_BEARER_TOKEN_BEDROCK unset'; return 0; }
+    printf '%s · proxy started per session' \
+        "$(awk '$1 == "aws_region_name:" { print $2 }' <<<"$proxy_params")"
+}
+EOF
+
+    [[ -e $PROVIDER_DIR/bedrock-claude.conf ]] || cat >"$PROVIDER_DIR/bedrock-claude.conf" <<'EOF'
+# Claude on Amazon Bedrock through Claude Code's own Bedrock mode
+# (CLAUDE_CODE_USE_BEDROCK=1): no proxy, Claude-format requests straight to
+# bedrock-runtime. Auth is a Bedrock API key in AWS_BEARER_TOKEN_BEDROCK,
+# which Claude Code reads itself. Verified 2026-12-05 on Claude Code
+# 2.1.336: us.anthropic.claude-haiku-5-5 answered with --effort max and a
+# 128000 output cap, and Claude Code reported the 1000000-token window for
+# the Bedrock id with no [1m] suffix and no context override.
+name="Claude on Bedrock"
+bedrock_region="us-east-1"
+auth_token_env="AWS_BEARER_TOKEN_BEDROCK"
+# Claude Code ships with these us. Bedrock ids, so it already knows their
+# context window: no [1m], no override.
+auto_1m=0
+max_output_tokens=128000
+efforts="low medium high xhigh max"
+# us. cross-Region profiles; Fable is only offered through us. profiles.
+# Fable 5.x also needs the Region's Bedrock data retention mode set to
+# aws_review. Under inherit/default Bedrock answers "data retention mode
+# 'default' is not available for this model". With aws_review, AWS keeps
+# Fable prompts and completions within AWS for up to 30 days and may
+# review them (docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html).
+tier_map="
+opus us.anthropic.claude-opus-5-5 | Opus 5.5 (Bedrock) | Claude Opus 5.5 on Amazon Bedrock
+sonnet us.anthropic.claude-sonnet-5-5 | Sonnet 5.5 (Bedrock) | Claude Sonnet 5.5 on Amazon Bedrock
+haiku us.anthropic.claude-haiku-5-5 | Haiku 5.5 (Bedrock) | Claude Haiku 5.5 on Amazon Bedrock
+fable us.anthropic.claude-fable-5-2 | Fable 5.2 (Bedrock) | Claude Fable 5.2 on Amazon Bedrock · needs aws_review retention
+"
+models=(
+    "us.anthropic.claude-opus-5-5"
+    "us.anthropic.claude-sonnet-5-5"
+    "us.anthropic.claude-haiku-5-5"
+    "us.anthropic.claude-fable-5-2"
+    "us.anthropic.claude-fable-5-1"
+)
+# Region and its data retention mode (decides whether Fable can run), from
+# Bedrock's documented GET /v1/data_retention on the Mantle endpoint.
+provider_info() {
+    local key="${!auth_token_env-}"
+    [[ -n $key ]] || { printf 'AWS_BEARER_TOKEN_BEDROCK unset'; return 0; }
+    curl -sf --max-time 6 "https://bedrock-mantle.$bedrock_region.api.aws/v1/data_retention" \
+        -H "x-api-key: $key" 2>/dev/null \
+        | jq -r --arg r "$bedrock_region" '"\($r) · retention \(.mode)"
+            + (if .mode == "aws_review" or .mode == "provider_data_share" then "" else " (Fable off)" end)' 2>/dev/null
+}
+EOF
+
     [[ -e $CL_HOME/litellm.yaml ]] || cat >"$CL_HOME/litellm.yaml" <<'EOF'
 # REFERENCE ONLY. The launcher no longer uses this file at run time: for
 # openai and grok it generates a fresh per-session config from the active
@@ -782,7 +892,7 @@ if [[ -n $provider && -r $home/providers/$provider.conf ]]; then
             name="" base_url="" auth_token_env="" auth_var=""
             default_haiku_model="" auth_optional=0 preflight_hint=""
             models_url="" models_auth_env="" auto_1m=0 efforts=""
-            models_filter="" max_output_tokens=""
+            models_filter="" max_output_tokens="" bedrock_region=""
             models=() extra_env=()
             unset -f provider_info 2>/dev/null
             . "$home/providers/$provider.conf" 2>/dev/null
@@ -959,7 +1069,8 @@ normalize_ws() {
 name="" base_url="" auth_token_env="" auth_var="" default_haiku_model=""
 auth_optional=0 preflight_hint="" models_url="" models_auth_env="" auto_1m=0
 max_output_tokens="" efforts_map="" context_map="" tier_map=""
-managed_proxy=0 proxy_route="" proxy_key_env="" disallowed_tools=""
+managed_proxy=0 proxy_route="" proxy_key_env="" proxy_params="" disallowed_tools=""
+bedrock_region=""
 models=() extra_env=()
 
 load_provider() {
@@ -968,7 +1079,8 @@ load_provider() {
     default_haiku_model="" auth_optional=0 preflight_hint=""
     models_url="" models_auth_env="" auto_1m=0 efforts="" models_filter=""
     max_output_tokens="" efforts_map="" context_map="" tier_map=""
-    managed_proxy=0 proxy_route="" proxy_key_env="" disallowed_tools=""
+    managed_proxy=0 proxy_route="" proxy_key_env="" proxy_params="" disallowed_tools=""
+    bedrock_region=""
     models=() extra_env=()
     unset -f provider_info 2>/dev/null
     [[ -r $PROVIDER_DIR/$id.conf ]] || die "no provider '$id' ($PROVIDER_DIR/$id.conf)"
@@ -1549,6 +1661,20 @@ LAUNCH_MODEL=""
 build_provider_env() {
     # $1 = model. Result in LAUNCH_ENV.
     LAUNCH_ENV=()
+    if [[ -n $bedrock_region ]]; then
+        # Claude Code's own Bedrock mode (Claude models on Amazon Bedrock).
+        # Claude Code reads AWS_BEARER_TOKEN_BEDROCK itself, so the key is
+        # only checked here, never remapped. No fill_default_tiers: Claude
+        # Code's built-in Bedrock tier defaults are valid Bedrock ids.
+        if [[ -n $auth_token_env && -z ${!auth_token_env-} ]] && ((!auth_optional)); then
+            die "provider '$provider' needs \$$auth_token_env exported (see $PROVIDER_DIR/$provider.conf)"
+        fi
+        LAUNCH_ENV=("CLAUDE_CODE_USE_BEDROCK=1" "AWS_REGION=$bedrock_region" "ANTHROPIC_MODEL=$1")
+        add_tier_env
+        add_subagent_env
+        ((${#extra_env[@]})) && LAUNCH_ENV+=("${extra_env[@]}")
+        return 0
+    fi
     [[ -n $base_url ]] || return 0
     local tok=""
     [[ -n $auth_token_env ]] && tok="${!auth_token_env-}"
@@ -1560,6 +1686,10 @@ build_provider_env() {
             die "provider '$provider' needs \$$auth_token_env exported (see $PROVIDER_DIR/$provider.conf)"
         fi
     fi
+    # Managed proxy: claude authenticates to the local proxy with the
+    # proxy's per-session key (start_managed_proxy), never the vendor key.
+    # Before the proxy starts (dry run, first pass) a placeholder stands in.
+    ((managed_proxy)) && tok=${PROXY_KEY:-<per-session proxy key>}
     LAUNCH_ENV=("ANTHROPIC_BASE_URL=$base_url" "ANTHROPIC_MODEL=$1")
     [[ -n $tok ]] && LAUNCH_ENV+=("$auth_var=$tok")
     [[ -n $default_haiku_model ]] && LAUNCH_ENV+=("ANTHROPIC_DEFAULT_HAIKU_MODEL=$default_haiku_model")
@@ -1711,12 +1841,15 @@ preflight() {
 #   - flags: --host 127.0.0.1 --port N --config <yaml> (no short forms)
 #   - readiness: GET /health/readiness -> 200 once startup is done (no auth);
 #     /health/liveliness and /health are NOT the right probe
-#   - keyless: omit master_key + leave LITELLM_MASTER_KEY unset -> no auth
+#   - auth: LITELLM_MASTER_KEY. Keyless no longer works: 1.112.1 refuses
+#     to start with no master key (verified 2026-12-04), so the launcher
+#     sets a random per-session key (start_managed_proxy)
 #   - foreground process; background it and keep $! ; SIGTERM drains cleanly
 
 PROXY_PID=""
 PROXY_PORT=""
 PROXY_TMP=""
+PROXY_KEY=""
 PROXY_WATCHDOG_PID=""
 
 find_litellm() {
@@ -1773,9 +1906,13 @@ PY
 
 write_proxy_config() {
     # $1 = yaml path. One model_list entry per enabled model of the current
-    # provider, routed through proxy_route (openai/ or xai/). Keyless: no
-    # master_key. The vendor key env var is read by litellm at request time
-    # via os.environ, so it must be exported into the proxy's environment.
+    # provider, routed through proxy_route (openai/, xai/ or
+    # bedrock/converse/). The master key comes from the environment
+    # (start_managed_proxy), never this file. The vendor key env var is
+    # read by litellm at request time via os.environ, so it must be
+    # exported into the proxy's environment. proxy_params adds the conf's
+    # extra litellm_params lines ("key: value", one per line) to every
+    # entry, e.g. Bedrock's aws_region_name.
     local out=$1 m route=$proxy_route keyenv=$proxy_key_env
     {
         printf '# generated per session by claude-launcher; do not edit\n'
@@ -1785,6 +1922,8 @@ write_proxy_config() {
             printf '    litellm_params:\n'
             printf '      model: %s/%s\n' "$route" "$m"
             printf '      api_key: os.environ/%s\n' "$keyenv"
+            [[ -n $proxy_params ]] \
+                && awk 'NF { sub(/^[ \t]+/, ""); print "      " $0 }' <<<"$proxy_params"
         done
     } >"$out"
 }
@@ -1809,9 +1948,20 @@ start_managed_proxy() {
     PROXY_TMP=$(mktemp -d "${TMPDIR:-/tmp}/clh-proxy.XXXXXX") || return 1
     write_proxy_config "$PROXY_TMP/config.yaml"
 
-    # Foreground process; background it, keep its PID. Keyless local bind.
+    # LiteLLM 1.112.1 refuses to start without a master key
+    # (proxy/auth/master_key_boot_check.py). A random key per session: the
+    # proxy requires it, claude gets it as its auth token, and no other
+    # local process can spend the vendor key through the proxy. Passed by
+    # environment so it is never written to disk.
+    PROXY_KEY=$(python3 -c 'import secrets; print("sk-" + secrets.token_hex(32))' 2>/dev/null)
+    if [[ $PROXY_KEY != sk-?* ]]; then
+        printf 'claude-launcher: could not generate a proxy key (python3 secrets)\n' >&2
+        return 1
+    fi
+
+    # Foreground process; background it, keep its PID. Loopback bind.
     # Suppress the feedback box; leave logs at the quiet default.
-    LITELLM_DONT_SHOW_FEEDBACK_BOX=true \
+    LITELLM_DONT_SHOW_FEEDBACK_BOX=true LITELLM_MASTER_KEY=$PROXY_KEY \
         $litellm --config "$PROXY_TMP/config.yaml" \
         --host 127.0.0.1 --port "$PROXY_PORT" \
         >"$PROXY_TMP/proxy.log" 2>&1 &
@@ -1899,8 +2049,8 @@ run_claude() {
     if [[ ${CLAUDE_LAUNCHER_DRY_RUN:-0} == 1 ]]; then
         local out="env" e a
         ((managed_proxy)) && out="[managed proxy: $proxy_route on an ephemeral port] $out"
-        [[ -n $base_url ]] && out+=" -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN"
-        if [[ -n $base_url ]]; then
+        if [[ -n $base_url || -n $bedrock_region ]]; then
+            out+=" -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN"
             for e in "${LAUNCH_ENV[@]}"; do out+=" $(printf '%q' "$e")"; done
         fi
         for e in "${TUNE_ENV[@]}" "${skip_env[@]}"; do out+=" $(printf '%q' "$e")"; done
@@ -1929,9 +2079,10 @@ run_claude() {
     fi
 
     preflight
-    if [[ -n $base_url ]]; then
-        # Third-party endpoint: never leak the Anthropic credentials
-        # (platform.kimi.ai docs: remove ANTHROPIC_API_KEY to avoid conflicts).
+    if [[ -n $base_url || -n $bedrock_region ]]; then
+        # Third-party endpoint or Bedrock: never leak the Anthropic
+        # credentials (platform.kimi.ai docs: remove ANTHROPIC_API_KEY to
+        # avoid conflicts).
         exec env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN \
             "${LAUNCH_ENV[@]}" "${TUNE_ENV[@]}" "${skip_env[@]}" "$CLAUDE_BIN" "$@"
     fi
@@ -1965,7 +2116,7 @@ launch_session() {
     hooks_state=$(state_get hooks on)
     if [[ $hooks_state == off ]]; then
         settings='{"disableAllHooks":true}'
-    elif [[ -n $base_url && -x $CL_HOME/statusline.sh ]]; then
+    elif [[ (-n $base_url || -n $bedrock_region) && -x $CL_HOME/statusline.sh ]]; then
         settings=$(jq -nc --arg c "$CL_HOME/statusline.sh" \
             '{statusLine:{type:"command",command:$c}}')
     fi
