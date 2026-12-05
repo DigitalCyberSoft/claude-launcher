@@ -1035,17 +1035,35 @@ is_scoped_key() {
     esac
 }
 
+# Keys remembered for the cwd ONLY: no global layer, so a directory that
+# never set one gets the caller default. Skipping permissions must not
+# leak from a scratch directory into every new directory.
+is_cwd_only_key() {
+    case $1 in
+        skipperm) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 state_get() {
     # Scoped keys: prefer the cwd value, else the global value, else $2.
-    if is_scoped_key "$1"; then
+    # Cwd-only keys: the cwd value, else $2.
+    if is_scoped_key "$1" || is_cwd_only_key "$1"; then
         local sk="$1@@$(cwd_tag)"
         if [[ -n ${STATE[$sk]+x} ]]; then printf '%s' "${STATE[$sk]}"; return 0; fi
+        if is_cwd_only_key "$1"; then printf '%s' "$2"; return 0; fi
     fi
     printf '%s' "${STATE[$1]-$2}"
 }
 
 state_set() {
     # Scoped keys write the cwd layer AND the global (so new dirs inherit).
+    # Cwd-only keys write the cwd layer alone.
+    if is_cwd_only_key "$1"; then
+        STATE["$1@@$(cwd_tag)"]=$2
+        save_state
+        return
+    fi
     if is_scoped_key "$1"; then
         STATE["$1@@$(cwd_tag)"]=$2
     fi
@@ -2127,6 +2145,8 @@ launch_session() {
     fi
     [[ -n $settings ]] && args+=(--settings "$settings")
     [[ $(state_get safe off) == on ]] && args+=(--safe-mode)
+    skipperm_available && [[ $(state_get skipperm off) == on ]] \
+        && args+=(--dangerously-skip-permissions)
     local prompt pfile
     prompt=$(current_prompt)
     if [[ $prompt != off ]]; then
@@ -2336,6 +2356,13 @@ toggle() {
     if [[ $cur == on ]]; then state_set "$key" off; else state_set "$key" on; fi
 }
 
+skipperm_available() {
+    # Claude Code 2.1.337 exits 1 on --dangerously-skip-permissions under
+    # uid 0 unless IS_SANDBOX=1 or CLAUDE_CODE_BUBBLEWRAP is set, so the
+    # toggle is neither offered nor applied there.
+    ((EUID != 0)) || [[ ${IS_SANDBOX:-} == 1 || -n ${CLAUDE_CODE_BUBBLEWRAP:-} ]]
+}
+
 pick_model() {
     local -a sug=()
     local i sel
@@ -2457,6 +2484,8 @@ render() {
     printf '  sys prompt  %-32s [s]\n' "$(tui_row_value prompt)"
     printf '  no CLAUDE.md %-31s [n]\n' "$(state_get nomd off)"
     printf '  safe mode   %-32s [v]  (CLAUDE.md, hooks, plugins, skills all off)\n' "$(state_get safe off)"
+    skipperm_available \
+        && printf '  skip perms  %-32s [d]  (no permission prompts; this directory only)\n' "$(state_get skipperm off)"
     printf '\n  [enter/f] fresh   [c] continue   [r] resume picker\n'
     printf '  [u] refresh models   [q] quit\n'
 }
@@ -2500,6 +2529,7 @@ menu_plain() {
             s)      cycle_prompt_dir 1 ;;
             n)      toggle nomd off ;;
             v)      toggle safe off ;;
+            d)      skipperm_available && toggle skipperm off ;;
             q)      exit 0 ;;
         esac
     done
@@ -2518,7 +2548,7 @@ supports_tui() {
     return 0
 }
 
-C_RESET="" C_BOLD="" C_DIM="" C_REV="" C_TITLE="" C_ON=""
+C_RESET="" C_BOLD="" C_DIM="" C_REV="" C_TITLE="" C_ON="" C_WARN=""
 init_colors() {
     [[ -n ${NO_COLOR:-} ]] && return 0
     local n
@@ -2526,8 +2556,10 @@ init_colors() {
     ((n >= 8)) || return 0
     C_RESET=$(tput sgr0) C_BOLD=$(tput bold) C_DIM=$(tput dim) C_REV=$(tput rev)
     # Daltonized-safe accents: blue/cyan, never a bare red/green split.
+    # Warnings are bold yellow, which stays distinct from blue/cyan.
     C_TITLE=$(tput setaf 4)
     C_ON=$(tput setaf 6)
+    C_WARN=$(tput bold)$(tput setaf 3)
 }
 
 TUI_ACTIVE=0
@@ -2626,6 +2658,7 @@ tui_row_label() {
         prompt)   printf 'System prompt' ;;
         nomd)     printf 'No CLAUDE.md' ;;
         safe)     printf 'Safe mode' ;;
+        skipperm) printf 'Skip permissions' ;;
         refresh)  printf 'Refresh models now' ;;
         quit)     printf 'Quit' ;;
     esac
@@ -2633,7 +2666,7 @@ tui_row_label() {
 
 tui_row_adjustable() {
     case $1 in
-        provider | model | effort | subagent | hooks | prompt | nomd | safe) return 0 ;;
+        provider | model | effort | subagent | hooks | prompt | nomd | safe | skipperm) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -2684,6 +2717,13 @@ tui_row_value() {
             ;;
         nomd)     state_get nomd off ;;
         safe)     state_get safe off ;;
+        skipperm)
+            if [[ $(state_get skipperm off) == on ]]; then
+                printf 'on · no permission prompts, this directory only'
+            else
+                printf 'off'
+            fi
+            ;;
     esac
 }
 
@@ -2702,7 +2742,9 @@ tui_draw() {
             provider | refresh) TUI_OUT+=("") ;;   # group separators
         esac
         if [[ -n $value ]]; then
-            if [[ $value == on ]]; then
+            if [[ $id == skipperm && $value != off ]]; then
+                value="${C_WARN}${value}${C_RESET}"
+            elif [[ $value == on ]]; then
                 value="${C_ON}${value}${C_RESET}"
             elif [[ $value == off ]]; then
                 value="${C_DIM}${value}${C_RESET}"
@@ -2813,6 +2855,7 @@ tui_adjust() {
         prompt)         cycle_prompt_dir "$2" ;;
         nomd)           toggle nomd off ;;
         safe)           toggle safe off ;;
+        skipperm)       toggle skipperm off ;;
         fresh | continue | resume | resume[123] | refresh | quit)
             [[ $2 == 1 ]] && tui_enter "$1" ;;
     esac
@@ -2953,6 +2996,7 @@ tui_enter() {
         prompt)   tui_pick_prompt ;;
         nomd)     toggle nomd off ;;
         safe)     toggle safe off ;;
+        skipperm) toggle skipperm off ;;
         refresh)  TUI_MSG=$(refresh_models manual); update_info_line force ;;
         quit)     tui_teardown; exit 0 ;;
     esac
@@ -3050,7 +3094,9 @@ menu_tui() {
         [[ -n ${SESS_IDS[$k]-} ]] && TUI_ROWS+=("resume$k")
     done
     ((RESUME_COUNT > 4)) && TUI_ROWS+=(resume)
-    TUI_ROWS+=(provider model effort subagent hooks prompt nomd safe refresh quit)
+    TUI_ROWS+=(provider model effort subagent hooks prompt nomd safe)
+    skipperm_available && TUI_ROWS+=(skipperm)
+    TUI_ROWS+=(refresh quit)
     n=${#TUI_ROWS[@]}
     # Prefer continuing: when this directory has a resumable session, land
     # the cursor on the Continue row instead of Start fresh, so Enter
@@ -3084,6 +3130,7 @@ menu_tui() {
             s)           tui_pick_prompt ;;
             n)           toggle nomd off ;;
             v)           toggle safe off ;;
+            d)           skipperm_available && toggle skipperm off ;;
             q)           tui_teardown; exit 0 ;;
         esac
     done

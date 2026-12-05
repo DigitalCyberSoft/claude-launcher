@@ -1,5 +1,5 @@
 Name:           claude-launcher
-Version:        0.5.1
+Version:        0.5.2
 Release:        1%{?dist}
 Summary:        Menu front-end that becomes the primary `claude`, wrapping Claude Code
 
@@ -72,6 +72,13 @@ install -D -m 0644 LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 %license %{_datadir}/licenses/%{name}/LICENSE
 
 %changelog
+* Sat Dec 05 2026 DigitalCyberSoft <claude@dcs.io> - 0.5.2-1
+- Add a Skip permissions menu toggle ([d]) that launches Claude Code with
+  --dangerously-skip-permissions. It is remembered for the current
+  directory only, with no global default, so a directory that never
+  enabled it starts off. Hidden under uid 0 outside a sandbox, where
+  Claude Code 2.1.337 refuses the flag
+
 * Sat Dec 05 2026 DigitalCyberSoft <claude@dcs.io> - 0.5.1-1
 - bedrock-claude: the account line read the Mantle endpoint's data
   retention setting, but bedrock-runtime, which Claude Code uses, has its

@@ -112,12 +112,12 @@ Over a pipe or a dumb terminal it falls back to a plain line menu with the same 
 [p] provider   [m] model (o = free text, x = enable/disable)
 [e] effort   [a] subagent model   [u] refresh models
 [h] hooks    [s] system prompt   [n] no CLAUDE.md   [v] safe mode
-[q] quit
+[d] skip permissions   [q] quit
 ```
 
-Your provider, model, effort, subagent model, toggles, and per-model disables persist in `~/.config/claude-launcher/state`. Out of the box the defaults are Anthropic, `claude-opus-5-5[1m]`, effort `max`, subagent `inherit`, hooks on, system prompt off, no-CLAUDE.md off, safe mode off.
+Your provider, model, effort, subagent model, toggles, and per-model disables persist in `~/.config/claude-launcher/state`. Out of the box the defaults are Anthropic, `claude-opus-5-5[1m]`, effort `max`, subagent `inherit`, hooks on, system prompt off, no-CLAUDE.md off, safe mode off, skip permissions off.
 
-**Settings are remembered per directory.** The session-shaping choices — provider and, under it, model / effort / subagent / system prompt / hooks / no-CLAUDE.md / safe mode — are stored per working directory, so one project can default to Grok while another defaults to Opus, and each restores its own setup when you `cd` back. A directory you open for the first time inherits your current (last-used) values, then diverges as you change things there. Per-model disable lists stay global. Existing flat state keeps working unchanged.
+**Settings are remembered per directory.** The session-shaping choices — provider and, under it, model / effort / subagent / system prompt / hooks / no-CLAUDE.md / safe mode — are stored per working directory, so one project can default to Grok while another defaults to Opus, and each restores its own setup when you `cd` back. A directory you open for the first time inherits your current (last-used) values, then diverges as you change things there. Per-model disable lists stay global. Existing flat state keeps working unchanged. Skip permissions is the exception to inheritance: it is remembered for its own directory only, and a directory that never set it starts off.
 
 ### Sessions
 
@@ -226,6 +226,7 @@ It is injected via `--settings` for third-party providers only, so on Anthropic 
 - **system prompt** (`[s]`): cycles through `off` plus every system prompt discovered under `system_prompt_dir` (default `~/.claude/system-prompts`), so you can switch prompts per launch; `enter` opens a picker. A prompt is either a folder whose main file matches its name (`<dir>/<name>/<name>.md`) or a bare `<dir>/<name>.md`; the menu shows `<name>`. The selected prompt is applied with `--system-prompt-file` (replace) or `--append-system-prompt-file` (append), chosen by `system_prompt_mode` in the config. `off` sends no flag (Claude Code's default prompt). Drop a new `.md` in the directory and it appears in the menu; no config edit needed.
 - **no CLAUDE.md** (`[n]`): sets `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` for that launch, which skips `CLAUDE.md` auto-discovery — both project files and the global `~/.claude/CLAUDE.md` — while leaving hooks, plugins, skills, and MCP servers on. This is the surgical way to run without your `CLAUDE.md`; unlike safe mode it disables nothing else. (Verified by request-capture on Claude Code 2.1.220.)
 - **safe mode** (`[v]`): passes `--safe-mode`, which runs without `CLAUDE.md` **and** also disables skills, plugins, hooks, and MCP servers. Use `no CLAUDE.md` instead if you only want to drop the `CLAUDE.md` context.
+- **skip permissions** (`[d]`): passes `--dangerously-skip-permissions`, so Claude Code runs every tool without asking. Claude Code recommends this only for sandboxes with no internet access. It is remembered for the current directory only (no global default), and the value turns bold yellow when on. Claude Code refuses the flag when running as root unless `IS_SANDBOX=1` or `CLAUDE_CODE_BUBBLEWRAP` is set, so the row is hidden there.
 
 ## Subagent model
 
